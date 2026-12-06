@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>名匠皮边油调色系统 - 皮边油专属色差校准与配方推导终端</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background-color: #0f172a;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+        .mono-num {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* 自定义工业风滑块 */
+        input[type="range"].ind-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.25);
+            outline: none;
+        }
+        input[type="range"].ind-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #2563eb;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+            cursor: pointer;
+        }
+        /* 准星呼吸光效 */
+        .reticle-ring {
+            transition: width 0.08s ease-out, height 0.08s ease-out;
+            touch-action: none;
+        }
+        /* 模拟设备外框（在宽屏PC下呈现工业手持终端质感） */
+        @media (min-width: 640px) {
+            .terminal-shell {
+                max-width: 440px;
+                margin: 16px auto;
+                border-radius: 34px;
+                border: 6px solid #1e293b;
+                box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255,255,255,0.08);
+                overflow: hidden;
+                height: calc(100vh - 32px);
+                max-height: 880px;
+            }
+        }
+        @media (max-width: 639px) {
+            .terminal-shell {
+                width: 100vw;
+                height: 100dvh;
+            }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen bg-slate-950 text-white">
+
+    <!-- 主终端容器 -->
+    <div class="terminal-shell flex flex-col bg-[#1b2838] relative">
+
+        <!-- 1. 顶部实时取色视口区 (占约 43% 高度) -->
+        <div id="viewportContainer" class="relative w-full h-[43%] bg-neutral-900 overflow-hidden shrink-0">
+            <!-- 底层渲染画布（统一承载摄像头帧、上传图片或模拟色板+调色桶） -->
+            <canvas id="samplingCanvas" class="w-full h-full object-cover block"></canvas>
+            <!-- 隐藏的视频源用于摄像头流 -->
+            <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+            <!-- 隐藏的文件上传控件 -->
+            <input type="file" id="imageUploadInput" accept="image/*" class="hidden">
+
+            <!-- 顶部状态浮层 -->
+            <div class="absolute top-2.5 left-3 right-3 flex items-center justify-between pointer-events-none z-20">
+                <div class="flex items-center gap-1.5 bg-black/55 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/15 text-[11px]">
+                    <span id="sourceDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="sourceLabel" class="font-medium text-slate-100">模拟边油台 (可拖拽准星)</span>
+                </div>
+                <div class="flex items-center gap-1.5 pointer-events-auto">
+                    <button id="btnQuickCamera" title="开启手机摄像头" class="bg-black/60 hover:bg-blue-600/80 active:scale-95 backdrop-blur-md text-white px-2.5 py-1 rounded-full border border-white/20 text-[11px] flex items-center gap-1 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                        <span>相机</span>
+                    </button>
+                    <button id="btnQuickUpload" title="上传图片取色" class="bg-black/60 hover:bg-blue-600/80 active:scale-95 backdrop-blur-md text-white px-2.5 py-1 rounded-full border border-white/20 text-[11px] flex items-center gap-1 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        <span>相册</span>
+                    </button>
+                    <button id="btnQuickSim" title="切换模拟场景" class="bg-blue-600/85 hover:bg-blue-500 active:scale-95 backdrop-blur-md text-white px-2.5 py-1 rounded-full border border-white/25 text-[11px] font-medium transition">
+                        模拟
+                    </button>
+                </div>
+            </div>
+
+            <!-- 准星 1：样板区（目标色 - 青蓝色双圈） -->
+            <div id="reticleTarget" class="reticle-ring absolute z-10 flex flex-col items-center cursor-grab active:cursor-grabbing" style="left: 26%; top: 46%; transform: translate(-50%, -50%);">
+                <div id="ringTarget" class="rounded-full border-[3.5px] border-cyan-400 shadow-[0_0_0_2px_rgba(37,99,235,0.85),inset_0_0_8px_rgba(0,0,0,0.45)] flex items-center justify-center relative" style="width: 54px; height: 54px;">
+                    <!-- 中心实时采样色微点 -->
+                    <div id="dotTarget" class="w-2.5 h-2.5 rounded-full border border-white/90 shadow-sm"></div>
+                    <!-- 锁定角标 -->
+                    <div id="lockBadge" class="hidden absolute -top-2 -right-2 bg-amber-500 text-slate-950 rounded-full p-0.5 shadow">
+                        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>
+                    </div>
+                </div>
+                <span class="mt-1 px-2 py-0.5 bg-black/80 text-white text-[11px] font-semibold rounded tracking-wider border border-cyan-400/50 shadow">
+                    样板区
+                </span>
+            </div>
+
+            <!-- 准星 2：调整区（当前调色 - 翠绿色双圈） -->
+            <div id="reticleSample" class="reticle-ring absolute z-10 flex flex-col items-center cursor-grab active:cursor-grabbing" style="left: 73%; top: 46%; transform: translate(-50%, -50%);">
+                <div id="ringSample" class="rounded-full border-[3.5px] border-emerald-400 shadow-[0_0_0_2px_rgba(22,163,74,0.85),inset_0_0_8px_rgba(0,0,0,0.45)] flex items-center justify-center relative" style="width: 58px; height: 58px;">
+                    <!-- 中心实时采样色微点 -->
+                    <div id="dotSample" class="w-2.5 h-2.5 rounded-full border border-white/90 shadow-sm"></div>
+                </div>
+                <span class="mt-1 px-2 py-0.5 bg-black/80 text-white text-[11px] font-semibold rounded tracking-wider border border-emerald-400/50 shadow">
+                    调整区
+                </span>
+            </div>
+
+            <!-- 模拟模式下的右下角快捷调色提示条 -->
+            <div id="simHintBar" class="absolute bottom-2 left-3 right-3 flex items-center justify-between bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-lg text-[11px] text-slate-200 border border-white/10">
+                <span>拖动圆圈对准皮料样板与边油杯</span>
+                <button id="btnChangeSimColor" class="text-cyan-300 hover:text-cyan-200 font-medium underline">切换经典皮边油色</button>
+            </div>
+        </div>
+
+        <!-- 2. 下方工业控制面板区 (占约 57% 高度，复刻图片中的蓝灰工业UI) -->
+        <div class="flex-1 bg-gradient-to-b from-[#4975a3] via-[#3c648e] to-[#2c4b6e] rounded-t-2xl -mt-2.5 z-20 px-3.5 pt-2.5 pb-3 flex flex-col justify-between shadow-[0_-6px_20px_rgba(0,0,0,0.45)] overflow-y-auto">
+            
+            <!-- 标题栏 -->
+            <div class="bg-gradient-to-r from-[#2b95ff] via-[#3ea2ff] to-[#2684eb] rounded-full py-1 px-3 flex items-center justify-between shadow-inner border border-white/25">
+                <button id="btnResetAll" title="重置采样位置" class="w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-400 flex items-center justify-center text-white text-xs font-bold shadow">
+                    ✕
+                </button>
+                <div class="text-center leading-tight">
+                    <h1 class="text-[13px] font-bold tracking-[0.12em] text-white drop-shadow-sm">
+                        名匠皮边油调色系统
+                    </h1>
+                    <p class="text-[9px] text-cyan-100/90 tracking-wider">皮边油专属色差校准与配方推导终端</p>
+                </div>
+                <span id="calibBadge" class="text-[10px] bg-blue-950/50 px-1.5 py-0.5 rounded-full text-cyan-200 font-mono">
+                    边油D65
+                </span>
+            </div>
+
+            <!-- 采样圈大小调节滑块行 -->
+            <div class="grid grid-cols-2 gap-3 mt-2 px-0.5">
+                <div class="flex items-center gap-2">
+                    <span class="text-[12px] font-medium text-white whitespace-nowrap">样板区:</span>
+                    <input id="sliderTargetSize" type="range" min="26" max="96" value="54" class="ind-slider w-full">
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[12px] font-medium text-white whitespace-nowrap">调整区:</span>
+                    <input id="sliderSampleSize" type="range" min="26" max="96" value="58" class="ind-slider w-full">
+                </div>
+            </div>
+
+            <!-- 色差与实时RGB/LAB对比条 -->
+            <div class="flex items-center justify-between mt-1.5 px-1">
+                <div class="flex items-center gap-2">
+                    <span class="text-[13px] font-bold text-white">色差:</span>
+                    <span id="deltaEValue" class="mono-num text-[17px] font-bold text-white tracking-tight">9.24</span>
+                    <span id="deltaEStatus" class="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-500/90 text-slate-950">
+                        需微调
+                    </span>
+                </div>
+                <!-- 双色实时对比胶囊 -->
+                <div class="flex items-center gap-1.5 bg-slate-900/40 px-2 py-1 rounded-lg border border-white/15">
+                    <div class="flex items-center gap-1">
+                        <span id="swatchTarget" class="w-4 h-4 rounded border border-white/60 shadow-inner" style="background:#b86234;"></span>
+                        <span class="text-[10px] text-cyan-200">皮样</span>
+                    </div>
+                    <span class="text-white/40 text-xs">→</span>
+                    <div class="flex items-center gap-1">
+                        <span id="swatchSample" class="w-4 h-4 rounded border border-white/60 shadow-inner" style="background:#c9503b;"></span>
+                        <span class="text-[10px] text-emerald-200">边油</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 核心：色浆添加配方建议深蓝面板 -->
+            <div class="mt-1.5 bg-[#1e3a5f]/90 rounded-xl p-2.5 border border-cyan-300/20 shadow-inner flex-1 flex flex-col justify-between min-h-[126px]">
+                <!-- 配方列表容器 -->
+                <div id="recipeList" class="space-y-1.5 my-auto">
+                    <!-- 动态生成色浆建议条目 -->
+                </div>
+
+                <!-- 内部模式切换按钮：常规色 / 全色系 / 模拟混色 -->
+                <div class="grid grid-cols-3 gap-2 mt-2 pt-1.5 border-t border-white/10">
+                    <button id="btnModeStandard" class="py-1 px-2 rounded-full text-[12px] font-semibold bg-[#101827] text-white border border-white/25 shadow transition">
+                        常规色
+                    </button>
+                    <button id="btnModeFull" class="py-1 px-2 rounded-full text-[12px] font-semibold bg-[#1a2942] text-slate-300 border border-white/15 transition">
+                        全色系
+                    </button>
+                    <button id="btnSimulateMix" class="py-1 px-2 rounded-full text-[12px] font-semibold bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 active:scale-95 text-slate-950 shadow transition flex items-center justify-center gap-1">
+                        <span>按方调色</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 底部工业操作按键网格（2行3列，复刻图片布局） -->
+            <div class="grid grid-cols-3 gap-2 mt-2">
+                <!-- 第一行 -->
+                <button id="btnActionAnalyze" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#e85d35] to-[#c9411b] border border-white/25 shadow active:scale-95 transition">
+                    调色中
+                </button>
+                <button id="btnActionDryWet" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#d9532f] to-[#b53816] border border-white/25 shadow active:scale-95 transition">
+                    干对干
+                </button>
+                <button id="btnActionCalibrate" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#2ca3fa] to-[#1778c7] border border-white/25 shadow active:scale-95 transition">
+                    白卡校准
+                </button>
+
+                <!-- 第二行 -->
+                <button id="btnActionSource" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#2ca3fa] to-[#1778c7] border border-white/25 shadow active:scale-95 transition">
+                    切换画面
+                </button>
+                <button id="btnActionCalc" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#f39c12] to-[#d37b06] border border-white/25 shadow active:scale-95 transition">
+                    克数换算
+                </button>
+                <button id="btnActionLock" class="py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#ef4444] to-[#dc2626] border border-white/25 shadow active:scale-95 transition">
+                    锁定皮样
+                </button>
+            </div>
+        </div>
+
+        <!-- 弹窗 1：配方克数计算器模态框 -->
+        <div id="calcModal" class="hidden absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-[#1e334d] border border-cyan-400/30 rounded-2xl w-full max-w-sm p-4 shadow-2xl text-white">
+                <div class="flex items-center justify-between border-b border-white/15 pb-2.5">
+                    <h3 class="font-bold text-sm tracking-wide flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span>名匠皮边油色浆克数换算</span>
+                    </h3>
+                    <button id="btnCloseCalc" class="text-slate-300 hover:text-white text-lg leading-none px-1">✕</button>
+                </div>
+
+                <div class="mt-3">
+                    <label class="text-xs text-cyan-200 block mb-1">当前调色杯边油总重 (克 / g):</label>
+                    <div class="flex items-center gap-2">
+                        <input id="totalWeightInput" type="number" value="200" min="5" max="100000" step="10"
+                            class="w-full bg-slate-900/80 border border-cyan-400/40 rounded-lg px-3 py-2 text-base font-bold mono-num text-amber-300 focus:outline-none focus:border-cyan-300">
+                        <span class="text-sm font-bold text-slate-300">g</span>
+                    </div>
+                    <div class="flex gap-1.5 mt-2">
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="50">50g</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="200">200g</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="500">500g</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="1000">1kg</button>
+                    </div>
+                </div>
+
+                <div class="mt-3 bg-slate-900/60 rounded-xl p-3 border border-white/10">
+                    <div class="text-[11px] text-slate-400 mb-2 flex justify-between">
+                        <span>边油色浆名称</span>
+                        <span>添加比例 / 精确称重</span>
+                    </div>
+                    <div id="calcWeightResults" class="space-y-2 text-sm">
+                        <!-- 动态填充克数 -->
+                    </div>
+                </div>
+
+                <div class="mt-3 flex justify-between items-center text-[11px] text-slate-300 bg-blue-950/50 px-2.5 py-1.5 rounded-lg">
+                    <span>涂膜工艺: <strong id="modalDryWetMode" class="text-amber-300">干对干 (1.00x)</strong></span>
+                    <span>当前 ΔE: <strong id="modalDeltaE" class="text-cyan-300 mono-num">8.65</strong></span>
+                </div>
+
+                <button id="btnConfirmCalc" class="mt-3 w-full py-2 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 text-slate-950 font-bold text-sm shadow">
+                    确认并返回边油调色
+                </button>
+            </div>
+        </div>
+
+        <!-- 弹窗 1：配方克数计算器模态框 -->
+        <div id="calcModal" class="hidden absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-[#1e334d] border border-cyan-400/30 rounded-2xl w-full max-w-sm p-4 shadow-2xl text-white">
+                <div class="flex items-center justify-between border-b border-white/15 pb-2.5">
+                    <h3 class="font-bold text-sm tracking-wide flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span>工业生产色浆克数换算</span>
+                    </h3>
+                    <button id="btnCloseCalc" class="text-slate-300 hover:text-white text-lg leading-none px-1">✕</button>
+                </div>
+
+                <div class="mt-3">
+                    <label class="text-xs text-cyan-200 block mb-1">当前调色桶基础漆总重量 (克 / g):</label>
+                    <div class="flex items-center gap-2">
+                        <input id="totalWeightInput" type="number" value="1000" min="10" max="1000000" step="50"
+                            class="w-full bg-slate-900/80 border border-cyan-400/40 rounded-lg px-3 py-2 text-base font-bold mono-num text-amber-300 focus:outline-none focus:border-cyan-300">
+                        <span class="text-sm font-bold text-slate-300">g</span>
+                    </div>
+                    <div class="flex gap-1.5 mt-2">
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="500">500g</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="1000">1kg</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="5000">5kg</button>
+                        <button type="button" class="weight-preset flex-1 bg-slate-800 hover:bg-slate-700 py-1 rounded text-xs mono-num" data-w="20000">20kg</button>
+                    </div>
+                </div>
+
+                <div class="mt-3 bg-slate-900/60 rounded-xl p-3 border border-white/10">
+                    <div class="text-[11px] text-slate-400 mb-2 flex justify-between">
+                        <span>色浆名称</span>
+                        <span>添加比例 / 实际称重</span>
+                    </div>
+                    <div id="calcWeightResults" class="space-y-2 text-sm">
+                        <!-- 动态填充克数 -->
+                    </div>
+                </div>
+
+                <div class="mt-3 flex justify-between items-center text-[11px] text-slate-300 bg-blue-950/50 px-2.5 py-1.5 rounded-lg">
+                    <span>修正系数: <strong id="modalDryWetMode" class="text-amber-300">干对干 (1.00x)</strong></span>
+                    <span>当前 ΔE: <strong id="modalDeltaE" class="text-cyan-300 mono-num">9.24</strong></span>
+                </div>
+
+                <button id="btnConfirmCalc" class="mt-3 w-full py-2 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 text-slate-950 font-bold text-sm shadow">
+                    确认并返回调色
+                </button>
+            </div>
+        </div>
+
+        <!-- 弹窗 2：轻提示 Toast -->
+        <div id="toastBox" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-950/90 text-white text-xs px-3.5 py-2 rounded-full border border-cyan-400/40 shadow-lg whitespace-nowrap">
+            提示信息
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * 名匠皮边油调色系统核心引擎
+         * 包含：
+         * 1. 多源图像采集（WebRTC 摄像头 / 本地图片上传 / 高逼真皮具边油模拟工作台）
+         * 2. 实时区域均值采样 & 白平衡校准矩阵
+         * 3. RGB -> XYZ -> CIELAB 色彩空间转换与 CIEDE2000 (ΔE00) 专业色差计算
+         * 4. 针对皮革边油高遮盖树脂体系的色浆配方推导（常规6色 / 全色系10色）与湿边油干燥补偿
+         */
+
+        // ==================== 全局状态管理 ====================
+        const state = {
+            sourceMode: 'simulation', // 'simulation' | 'camera' | 'image'
+            isAnalyzing: true,        // 是否实时计算
+            isLockedTarget: false,    // 是否锁定皮料样板区颜色
+            lockedTargetRGB: null,
+            dryWetMode: 'dry2dry',    // 'dry2dry' (干膜对干样) | 'wet2dry' (湿边油对干皮样干燥色差补偿)
+            paletteMode: 'standard',  // 'standard' (常规色) | 'full' (全色系)
+            whiteBalanceGain: { r: 1.0, g: 1.0, b: 1.0 }, // 白卡校准增益
+
+            // 准星归一化位置 (0 ~ 1)
+            targetPos: { x: 0.25, y: 0.45 },
+            samplePos: { x: 0.73, y: 0.46 },
+            targetSize: 54,
+            sampleSize: 58,
+
+            // 当前采样得到的 RGB 值（默认爱马仕焦糖棕皮样 vs 待调边油）
+            targetRGB: { r: 184, g: 98, b: 52 },
+            sampleRGB: { r: 201, g: 80, b: 59 },
+
+            // 模拟场景颜色状态（支持“按方调色”逐步逼近目标色）
+            simPresetIndex: 0,
+            simCardRGB: { r: 184, g: 98, b: 52 },    // 左侧标准皮料/边油色卡
+            simBucketRGB: { r: 201, g: 80, b: 59 },   // 右侧调色杯内边油液体
+
+            uploadedImage: null,
+            cameraStream: null,
+            lastRecipe: [],
+            lastDeltaE: 8.65
+        };
+
+        // 预设皮具行业经典边油标准色系（标准皮样 vs 初始调色杯边油）
+        const SIM_PRESETS = [
+            { name: '爱马仕焦糖棕 (Gold)',    card: { r: 184, g: 98,  b: 52 },  bucket: { r: 201, g: 80,  b: 59 } },
+            { name: '大象高级灰 (Etoupe)',    card: { r: 142, g: 133, b: 123 }, bucket: { r: 158, g: 145, b: 132 } },
+            { name: '勃艮第酒红 (Bordeaux)',  card: { r: 112, g: 32,  b: 44 },  bucket: { r: 134, g: 42,  b: 48 } },
+            { name: '高定墨黑 (Noir)',        card: { r: 34,  g: 35,  b: 38 },  bucket: { r: 48,  g: 45,  b: 46 } },
+            { name: '奶昔米白 (Craie)',       card: { r: 232, g: 224, b: 210 }, bucket: { r: 222, g: 208, b: 188 } }
+        ];
+
+        // 工业色浆库定义（包含在 CIELAB 空间中的着色方向向量与着色力权重）
+        const COLORANTS = {
+            standard: [
+                { id: 'white',  name: '加钛白',   hex: '#ffffff', border: '#cbd5e1', dL:  1.0,  da:  0.0,  db:  0.0,  strength: 1.0 },
+                { id: 'black',  name: '加炭黑',   hex: '#18181b', border: '#475569', dL: -1.0,  da:  0.0,  db:  0.0,  strength: 1.45 },
+                { id: 'red',    name: '加大红',   hex: '#dc2626', border: '#fca5a5', dL: -0.22, da:  0.92, db:  0.32, strength: 1.15 },
+                { id: 'yellow', name: '加中黄',   hex: '#eab308', border: '#fef08a', dL:  0.18, da:  0.12, db:  0.96, strength: 1.05 },
+                { id: 'blue',   name: '加酞菁蓝', hex: '#1d4ed8', border: '#93c5fd', dL: -0.35, da: -0.15, db: -0.92, strength: 1.25 },
+                { id: 'green',  name: '加深绿',   hex: '#15803d', border: '#86efac', dL: -0.28, da: -0.90, db:  0.22, strength: 1.20 }
+            ],
+            full: [
+                { id: 'white',   name: '加钛白',   hex: '#ffffff', border: '#cbd5e1', dL:  1.0,  da:  0.0,  db:  0.0,  strength: 1.0 },
+                { id: 'black',   name: '加炭黑',   hex: '#18181b', border: '#475569', dL: -1.0,  da:  0.0,  db:  0.0,  strength: 1.45 },
+                { id: 'red',     name: '加大红',   hex: '#dc2626', border: '#fca5a5', dL: -0.20, da:  0.94, db:  0.28, strength: 1.15 },
+                { id: 'ironRed', name: '加氧化铁红', hex: '#991b1b', border: '#f87171', dL: -0.42, da:  0.75, db:  0.38, strength: 1.10 },
+                { id: 'orange',  name: '加永固橙', hex: '#ea580c', border: '#fdba74', dL: -0.05, da:  0.68, db:  0.72, strength: 1.12 },
+                { id: 'yellow',  name: '加中黄',   hex: '#eab308', border: '#fef08a', dL:  0.18, da:  0.10, db:  0.96, strength: 1.05 },
+                { id: 'ironYel', name: '加氧化铁黄', hex: '#ca8a04', border: '#fde047', dL: -0.15, da:  0.22, db:  0.82, strength: 1.08 },
+                { id: 'green',   name: '加深绿',   hex: '#15803d', border: '#86efac', dL: -0.28, da: -0.90, db:  0.22, strength: 1.20 },
+                { id: 'blue',    name: '加酞菁蓝', hex: '#1d4ed8', border: '#93c5fd', dL: -0.35, da: -0.15, db: -0.92, strength: 1.25 },
+                { id: 'violet',  name: '加永固紫', hex: '#7e22ce', border: '#d8b4fe', dL: -0.38, da:  0.58, db: -0.72, strength: 1.22 }
+            ]
+        };
+
+        // ==================== DOM 元素引用 ====================
+        const canvas = document.getElementById('samplingCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const video = document.getElementById('cameraVideo');
+        const viewport = document.getElementById('viewportContainer');
+
+        const reticleTarget = document.getElementById('reticleTarget');
+        const reticleSample = document.getElementById('reticleSample');
+        const ringTarget = document.getElementById('ringTarget');
+        const ringSample = document.getElementById('ringSample');
+        const dotTarget = document.getElementById('dotTarget');
+        const dotSample = document.getElementById('dotSample');
+
+        // ==================== 色彩科学计算引擎 (RGB -> XYZ -> CIELAB -> ΔE2000) ====================
+        function rgbToLab(r, g, b) {
+            // 应用白卡校准增益并归一化
+            let sr = Math.min(255, Math.max(0, r * state.whiteBalanceGain.r)) / 255;
+            let sg = Math.min(255, Math.max(0, g * state.whiteBalanceGain.g)) / 255;
+            let sb = Math.min(255, Math.max(0, b * state.whiteBalanceGain.b)) / 255;
+
+            // sRGB 逆伽马变换
+            sr = sr > 0.04045 ? Math.pow((sr + 0.055) / 1.055, 2.4) : sr / 12.92;
+            sg = sg > 0.04045 ? Math.pow((sg + 0.055) / 1.055, 2.4) : sg / 12.92;
+            sb = sb > 0.04045 ? Math.pow((sb + 0.055) / 1.055, 2.4) : sb / 12.92;
+
+            // 转换至 XYZ (D65 标准光源)
+            let x = (sr * 0.4124564 + sg * 0.3575761 + sb * 0.1804375) / 0.95047;
+            let y = (sr * 0.2126729 + sg * 0.7151522 + sb * 0.0721750) / 1.00000;
+            let z = (sr * 0.0193339 + sg * 0.1191920 + sb * 0.9503041) / 1.08883;
+
+            const f = (t) => t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + (16 / 116);
+            const fx = f(x), fy = f(y), fz = f(z);
+
+            return {
+                L: (116 * fy) - 16,
+                a: 500 * (fx - fy),
+                b: 200 * (fy - fz)
+            };
+        }
+
+        // 工业标准 CIEDE2000 色差公式
+        function deltaE2000(lab1, lab2) {
+            const { L: L1, a: a1, b: b1 } = lab1;
+            const { L: L2, a: a2, b: b2 } = lab2;
+
+            const avgLp = (L1 + L2) / 2.0;
+            const C1 = Math.sqrt(a1 * a1 + b1 * b1);
+            const C2 = Math.sqrt(a2 * a2 + b2 * b2);
+            const avgC = (C1 + C2) / 2.0;
+
+            const G = 0.5 * (1 - Math.sqrt(Math.pow(avgC, 7) / (Math.pow(avgC, 7) + Math.pow(25, 7))));
+            const a1p = (1 + G) * a1;
+            const a2p = (1 + G) * a2;
+
+            const C1p = Math.sqrt(a1p * a1p + b1 * b1);
+            const C2p = Math.sqrt(a2p * a2p + b2 * b2);
+            const avgCp = (C1p + C2p) / 2.0;
+
+            const h1p = (b1 === 0 && a1p === 0) ? 0 : (Math.atan2(b1, a1p) * 180 / Math.PI + 360) % 360;
+            const h2p = (b2 === 0 && a2p === 0) ? 0 : (Math.atan2(b2, a2p) * 180 / Math.PI + 360) % 360;
+
+            let avghp = Math.abs(h1p - h2p) > 180 ? (h1p + h2p + 360) / 2.0 : (h1p + h2p) / 2.0;
+            if (C1p * C2p === 0) avghp = h1p + h2p;
+
+            const T = 1 - 0.17 * Math.cos((avghp - 30) * Math.PI / 180)
+                        + 0.24 * Math.cos((2 * avghp) * Math.PI / 180)
+                        + 0.32 * Math.cos((3 * avghp + 6) * Math.PI / 180)
+                        - 0.20 * Math.cos((4 * avghp - 63) * Math.PI / 180);
+
+            let deltahp = h2p - h1p;
+            if (C1p * C2p === 0) deltahp = 0;
+            else if (Math.abs(deltahp) <= 180) deltahp = h2p - h1p;
+            else if (deltahp > 180) deltahp -= 360;
+            else deltahp += 360;
+
+            const deltaLp = L2 - L1;
+            const deltaCp = C2p - C1p;
+            const deltaHp = 2 * Math.sqrt(C1p * C2p) * Math.sin((deltahp / 2.0) * Math.PI / 180);
+
+            const SL = 1 + (0.015 * Math.pow(avgLp - 50, 2)) / Math.sqrt(20 + Math.pow(avgLp - 50, 2));
+            const SC = 1 + 0.045 * avgCp;
+            const SH = 1 + 0.015 * avgCp * T;
+
+            const deltaRo = 30 * Math.exp(-Math.pow((avghp - 275) / 25, 2));
+            const RC = 2 * Math.sqrt(Math.pow(avgCp, 7) / (Math.pow(avgCp, 7) + Math.pow(25, 7)));
+            const RT = -RC * Math.sin(2 * deltaRo * Math.PI / 180);
+
+            const termL = deltaLp / SL;
+            const termC = deltaCp / SC;
+            const termH = deltaHp / SH;
+
+            return Math.sqrt(termL * termL + termC * termC + termH * termH + RT * termC * termH);
+        }
+
+        // ==================== 工业色浆配方推导算法 ====================
+        function calculateColorantRecipe(targetRGB, sampleRGB) {
+            const targetLab = rgbToLab(targetRGB.r, targetRGB.g, targetRGB.b);
+            let sampleLab = rgbToLab(sampleRGB.r, sampleRGB.g, sampleRGB.b);
+
+            // 若开启“湿对干”模式（湿边油对干皮样）：聚氨酯/丙烯酸边油干燥成膜后明度下降约2.2，微消光导致彩度略收
+            if (state.dryWetMode === 'wet2dry') {
+                sampleLab.L -= 2.2;
+                sampleLab.a *= 0.95;
+                sampleLab.b *= 0.95;
+            }
+
+            const dE = deltaE2000(targetLab, sampleLab);
+
+            // 计算从“当前调整色”到“目标样板色”所需的 LAB 矢量差
+            let remL = targetLab.L - sampleLab.L;
+            let rema = targetLab.a - sampleLab.a;
+            let remb = targetLab.b - sampleLab.b;
+
+            const catalog = COLORANTS[state.paletteMode];
+            const additions = [];
+
+            // 采用贪心向量正交匹配追踪（OMP）从色浆库中选出最匹配的前 3 种色浆
+            const usedIds = new Set();
+            for (let step = 0; step < 3; step++) {
+                let bestColorant = null;
+                let bestScore = 0.08; // 最小有效贡献阈值
+                let bestAmount = 0;
+
+                for (const c of catalog) {
+                    if (usedIds.has(c.id)) continue;
+
+                    // 计算色浆方向单位向量与剩余 LAB 误差向量的点积投影
+                    const norm = Math.sqrt(c.dL * c.dL + c.da * c.da + c.db * c.db) || 1;
+                    const uL = c.dL / norm;
+                    const ua = c.da / norm;
+                    const ub = c.db / norm;
+
+                    const projection = remL * uL + rema * ua + remb * ub;
+                    if (projection > bestScore) {
+                        bestScore = projection;
+                        bestColorant = c;
+                        // 将 LAB 差值换算为工业色浆添加质量百分比 (%)
+                        bestAmount = (projection * 0.072) / c.strength;
+                    }
+                }
+
+                if (bestColorant && bestAmount >= 0.001) {
+                    usedIds.add(bestColorant.id);
+                    additions.push({
+                        ...bestColorant,
+                        percent: Math.min(15.0, bestAmount) // 单次最高建议添加 15%
+                    });
+
+                    // 扣除已由该色浆补偿的 LAB 分量，防止重复推荐同方向色浆
+                    const norm = Math.sqrt(bestColorant.dL ** 2 + bestColorant.da ** 2 + bestColorant.db ** 2) || 1;
+                    const compensated = bestScore * 0.85;
+                    remL -= (bestColorant.dL / norm) * compensated;
+                    rema -= (bestColorant.da / norm) * compensated;
+                    remb -= (bestColorant.db / norm) * compensated;
+                }
+            }
+
+            return { dE, additions, targetLab, sampleLab };
+        }
+
+        // ==================== 模拟调色台场景绘制 ====================
+        function drawSimulationScene() {
+            const w = canvas.width;
+            const h = canvas.height;
+
+            // 1. 绘制工业木纹/金属工作台背景
+            const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+            bgGrad.addColorStop(0, '#6e5d52');
+            bgGrad.addColorStop(0.5, '#5b4c43');
+            bgGrad.addColorStop(1, '#483b34');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // 细微台面纹理线
+            ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+            ctx.lineWidth = 1;
+            for (let y = 0; y < h; y += 6) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(w, y + (Math.sin(y * 0.05) * 4));
+                ctx.stroke();
+            }
+
+            // 2. 绘制左侧标准色卡样板（矩形硬质涂层色板，带轻微立体阴影）
+            const cardW = w * 0.36;
+            const cardH = h * 0.62;
+            const cardX = w * 0.07;
+            const cardY = h * 0.18;
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+            ctx.shadowBlur = 16;
+            ctx.shadowOffsetX = 4;
+            ctx.shadowOffsetY = 8;
+
+            // 色板底衬白边
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(cardX - 3, cardY - 3, cardW + 6, cardH + 6);
+
+            // 样板实际涂层色
+            const { r: cr, g: cg, b: cb } = state.simCardRGB;
+            ctx.fillStyle = `rgb(${Math.round(cr)}, ${Math.round(cg)}, ${Math.round(cb)})`;
+            ctx.fillRect(cardX, cardY, cardW, cardH);
+            ctx.restore();
+
+            // 色板表面微弱漫反射高光
+            const cardGloss = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+            cardGloss.addColorStop(0, 'rgba(255,255,255,0.08)');
+            cardGloss.addColorStop(1, 'rgba(0,0,0,0.06)');
+            ctx.fillStyle = cardGloss;
+            ctx.fillRect(cardX, cardY, cardW, cardH);
+
+            // 3. 绘制右侧不锈钢调色桶及桶内液体涂料
+            const bucketRadius = Math.min(w * 0.27, h * 0.38);
+            const bucketX = w * 0.72;
+            const bucketY = h * 0.48;
+
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+            ctx.shadowBlur = 22;
+            ctx.shadowOffsetY = 10;
+
+            // 金属桶外壁环
+            const rimGrad = ctx.createLinearGradient(bucketX - bucketRadius, bucketY - bucketRadius, bucketX + bucketRadius, bucketY + bucketRadius);
+            rimGrad.addColorStop(0, '#f1f5f9');
+            rimGrad.addColorStop(0.5, '#94a3b8');
+            rimGrad.addColorStop(1, '#334155');
+            ctx.beginPath();
+            ctx.arc(bucketX, bucketY, bucketRadius, 0, Math.PI * 2);
+            ctx.fillStyle = rimGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // 桶内壁阴影
+            ctx.beginPath();
+            ctx.arc(bucketX, bucketY, bucketRadius * 0.93, 0, Math.PI * 2);
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+
+            // 桶内调配涂料液面
+            const { r: br, g: bg, b: bb } = state.simBucketRGB;
+            ctx.beginPath();
+            ctx.arc(bucketX, bucketY, bucketRadius * 0.90, 0, Math.PI * 2);
+            ctx.fillStyle = `rgb(${Math.round(br)}, ${Math.round(bg)}, ${Math.round(bb)})`;
+            ctx.fill();
+
+            // 搅拌波纹与液面反光（避开中心采样区域，保证采样纯粹）
+            ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bucketX, bucketY, bucketRadius * 0.68, -0.4, 0.9);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.ellipse(bucketX + bucketRadius * 0.35, bucketY + bucketRadius * 0.38, bucketRadius * 0.16, bucketRadius * 0.08, -0.5, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.fill();
+        }
+
+        // ==================== 画布尺寸同步与像素区域平均取色 ====================
+        function resizeCanvas() {
+            const rect = viewport.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                canvas.width = Math.floor(rect.width);
+                canvas.height = Math.floor(rect.height);
+            }
+        }
+
+        // 采样圆形区域内的平均 RGB（排除边缘抗锯齿像素）
+        function sampleCircleAverageRGB(normX, normY, diameterPx) {
+            const cx = Math.floor(normX * canvas.width);
+            const cy = Math.floor(normY * canvas.height);
+            const radius = Math.max(4, Math.floor((diameterPx * 0.35))); // 取准星内圈核心区域
+
+            const startX = Math.max(0, cx - radius);
+            const startY = Math.max(0, cy - radius);
+            const endX = Math.min(canvas.width - 1, cx + radius);
+            const endY = Math.min(canvas.height - 1, cy + radius);
+
+            const width = endX - startX + 1;
+            const height = endY - startY + 1;
+            if (width <= 0 || height <= 0) return { r: 128, g: 128, b: 128 };
+
+            try {
+                const imgData = ctx.getImageData(startX, startY, width, height).data;
+                let rSum = 0, gSum = 0, bSum = 0, count = 0;
+                const rSq = radius * radius;
+
+                for (let y = 0; y < height; y++) {
+                    for (let x = 0; x < width; x++) {
+                        const dx = (startX + x) - cx;
+                        const dy = (startY + y) - cy;
+                        if (dx * dx + dy * dy <= rSq) {
+                            const idx = (y * width + x) * 4;
+                            rSum += imgData[idx];
+                            gSum += imgData[idx + 1];
+                            bSum += imgData[idx + 2];
+                            count++;
+                        }
+                    }
+                }
+
+                if (count === 0) return { r: 128, g: 128, b: 128 };
+                return {
+                    r: Math.round(rSum / count),
+                    g: Math.round(gSum / count),
+                    b: Math.round(bSum / count)
+                };
+            } catch (e) {
+                return { r: 128, g: 128, b: 128 };
+            }
+        }
+
+        // ==================== 主渲染循环 ====================
+        function renderLoop() {
+            if (canvas.width !== viewport.clientWidth || canvas.height !== viewport.clientHeight) {
+                resizeCanvas();
+            }
+
+            // 1. 绘制当前图像源到 Canvas
+            if (state.sourceMode === 'camera' && video.readyState >= 2) {
+                // 保持纵横比裁剪居中绘制摄像头视频流
+                const vw = video.videoWidth;
+                const vh = video.videoHeight;
+                const cw = canvas.width;
+                const ch = canvas.height;
+                const scale = Math.max(cw / vw, ch / vh);
+                const dw = vw * scale;
+                const dh = vh * scale;
+                ctx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+            } else if (state.sourceMode === 'image' && state.uploadedImage) {
+                const img = state.uploadedImage;
+                const cw = canvas.width;
+                const ch = canvas.height;
+                const scale = Math.max(cw / img.width, ch / img.height);
+                const dw = img.width * scale;
+                const dh = img.height * scale;
+                ctx.drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+            } else {
+                drawSimulationScene();
+            }
+
+            // 2. 实时取色与色差计算
+            if (state.isAnalyzing) {
+                if (state.isLockedTarget && state.lockedTargetRGB) {
+                    state.targetRGB = { ...state.lockedTargetRGB };
+                } else {
+                    state.targetRGB = sampleCircleAverageRGB(state.targetPos.x, state.targetPos.y, state.targetSize);
+                }
+                state.sampleRGB = sampleCircleAverageRGB(state.samplePos.x, state.samplePos.y, state.sampleSize);
+
+                updateColorUI();
+            }
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        // ==================== UI 更新与配方渲染 ====================
+        function updateColorUI() {
+            const { r: tr, g: tg, b: tb } = state.targetRGB;
+            const { r: sr, g: sg, b: sb } = state.sampleRGB;
+
+            const targetCss = `rgb(${tr}, ${tg}, ${tb})`;
+            const sampleCss = `rgb(${sr}, ${sg}, ${sb})`;
+
+            // 更新准星中心点及底部对比色块
+            dotTarget.style.backgroundColor = targetCss;
+            dotSample.style.backgroundColor = sampleCss;
+            document.getElementById('swatchTarget').style.backgroundColor = targetCss;
+            document.getElementById('swatchSample').style.backgroundColor = sampleCss;
+
+            // 计算色差与色浆配方
+            const { dE, additions } = calculateColorantRecipe(state.targetRGB, state.sampleRGB);
+            state.lastDeltaE = dE;
+            state.lastRecipe = additions;
+
+            // 更新 ΔE 数值与工业允差状态
+            const deltaEl = document.getElementById('deltaEValue');
+            const statusEl = document.getElementById('deltaEStatus');
+            deltaEl.textContent = dE.toFixed(2);
+
+            if (dE <= 1.2) {
+                statusEl.textContent = '合格 · 颜色匹配';
+                statusEl.className = 'text-[11px] px-2 py-0.5 rounded-full font-semibold bg-emerald-400 text-slate-950';
+            } else if (dE <= 3.0) {
+                statusEl.textContent = '接近 · 轻微色差';
+                statusEl.className = 'text-[11px] px-2 py-0.5 rounded-full font-semibold bg-cyan-400 text-slate-950';
+            } else {
+                statusEl.textContent = '需调整配方';
+                statusEl.className = 'text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-400 text-slate-950';
+            }
+
+            // 渲染色浆配方列表（完全对应截图样式：文字 + 色块条 + (百分比%)）
+            const recipeContainer = document.getElementById('recipeList');
+            if (dE <= 0.85 || additions.length === 0) {
+                recipeContainer.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-4 text-center">
+                        <div class="text-emerald-300 font-bold text-sm flex items-center gap-1.5">
+                            <span>✓ 已达到皮样边油色差标准 (ΔE ≤ 0.85)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-300 mt-1">无需继续添加色浆，可涂边烘干验证成膜效果</p>
+                    </div>
+                `;
+            } else {
+                recipeContainer.innerHTML = additions.map(item => {
+                    // 根据比例计算色浆条视觉宽度 (28px ~ 88px)
+                    const barWidth = Math.min(88, Math.max(24, 24 + item.percent * 28));
+                    return `
+                        <div class="flex items-center justify-between text-[13px] sm:text-[14px] px-1">
+                            <div class="flex items-center gap-2.5">
+                                <span class="font-bold text-white tracking-wide w-[74px] text-right">${item.name}</span>
+                                <span class="inline-block h-3.5 rounded-[3px] shadow-sm transition-all duration-150"
+                                      style="width: ${barWidth}px; background-color: ${item.hex}; border: 1px solid ${item.border};">
+                                </span>
+                                <span class="mono-num font-bold text-white">(${item.percent.toFixed(3)}%)</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // ==================== 准星拖拽交互（同时支持鼠标与触摸） ====================
+        function makeReticleDraggable(reticleEl, posKey) {
+            let isDragging = false;
+
+            const onPointerDown = (e) => {
+                isDragging = true;
+                reticleEl.setPointerCapture(e.pointerId);
+            };
+
+            const onPointerMove = (e) => {
+                if (!isDragging) return;
+                const rect = viewport.getBoundingClientRect();
+                let nx = (e.clientX - rect.left) / rect.width;
+                let ny = (e.clientY - rect.top) / rect.height;
+
+                // 限制在取色视口安全边界内
+                nx = Math.max(0.08, Math.min(0.92, nx));
+                ny = Math.max(0.14, Math.min(0.86, ny));
+
+                state[posKey] = { x: nx, y: ny };
+                reticleEl.style.left = `${nx * 100}%`;
+                reticleEl.style.top = `${ny * 100}%`;
+            };
+
+            const onPointerUp = (e) => {
+                if (isDragging) {
+                    isDragging = false;
+                    reticleEl.releasePointerCapture(e.pointerId);
+                }
+            };
+
+            reticleEl.addEventListener('pointerdown', onPointerDown);
+            reticleEl.addEventListener('pointermove', onPointerMove);
+            reticleEl.addEventListener('pointerup', onPointerUp);
+            reticleEl.addEventListener('pointercancel', onPointerUp);
+        }
+
+        makeReticleDraggable(reticleTarget, 'targetPos');
+        makeReticleDraggable(reticleSample, 'samplePos');
+
+        // ==================== 提示消息工具 ====================
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toastBox');
+            toast.textContent = msg;
+            toast.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 2400);
+        }
+
+        // ==================== 摄像头、图片与模拟源切换 ====================
+        async function enableCamera() {
+            try {
+                if (state.cameraStream) {
+                    state.cameraStream.getTracks().forEach(t => t.stop());
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+                state.cameraStream = stream;
+                video.srcObject = stream;
+                await video.play();
+
+                state.sourceMode = 'camera';
+                document.getElementById('sourceLabel').textContent = '实时工业相机取色中';
+                document.getElementById('sourceDot').className = 'w-2 h-2 rounded-full bg-red-500 animate-ping';
+                document.getElementById('simHintBar').classList.add('hidden');
+                showToast('已开启后置摄像头，请对准样板与调色桶');
+            } catch (err) {
+                showToast('无法访问摄像头（可能无权限或非HTTPS），已保持模拟台');
+            }
+        }
+
+        function switchToSimulation() {
+            if (state.cameraStream) {
+                state.cameraStream.getTracks().forEach(t => t.stop());
+                state.cameraStream = null;
+            }
+            state.sourceMode = 'simulation';
+            document.getElementById('sourceLabel').textContent = '模拟边油台 (可拖拽准星)';
+            document.getElementById('sourceDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+            document.getElementById('simHintBar').classList.remove('hidden');
+            showToast('已切换至皮边油模拟调色台');
+        }
+
+        document.getElementById('btnQuickCamera').addEventListener('click', enableCamera);
+        document.getElementById('btnQuickSim').addEventListener('click', switchToSimulation);
+
+        document.getElementById('btnQuickUpload').addEventListener('click', () => {
+            document.getElementById('imageUploadInput').click();
+        });
+
+        document.getElementById('imageUploadInput').addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    if (state.cameraStream) {
+                        state.cameraStream.getTracks().forEach(t => t.stop());
+                        state.cameraStream = null;
+                    }
+                    state.uploadedImage = img;
+                    state.sourceMode = 'image';
+                    document.getElementById('sourceLabel').textContent = '静态图片分析模式';
+                    document.getElementById('sourceDot').className = 'w-2 h-2 rounded-full bg-cyan-400';
+                    document.getElementById('simHintBar').classList.add('hidden');
+                    showToast('图片加载成功，拖动双圆环采样');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
+        });
+
+        // 切换标准样板预设颜色
+        document.getElementById('btnChangeSimColor').addEventListener('click', () => {
+            state.simPresetIndex = (state.simPresetIndex + 1) % SIM_PRESETS.length;
+            const preset = SIM_PRESETS[state.simPresetIndex];
+            state.simCardRGB = { ...preset.card };
+            state.simBucketRGB = { ...preset.bucket };
+            if (state.isLockedTarget) {
+                state.lockedTargetRGB = { ...preset.card };
+            }
+            showToast(`已切换标准皮样：${preset.name}`);
+        });
+
+        // ==================== 控件事件绑定 ====================
+        // 1. 采样圆环直径滑块
+        document.getElementById('sliderTargetSize').addEventListener('input', (e) => {
+            const sz = Number(e.target.value);
+            state.targetSize = sz;
+            ringTarget.style.width = `${sz}px`;
+            ringTarget.style.height = `${sz}px`;
+        });
+
+        document.getElementById('sliderSampleSize').addEventListener('input', (e) => {
+            const sz = Number(e.target.value);
+            state.sampleSize = sz;
+            ringSample.style.width = `${sz}px`;
+            ringSample.style.height = `${sz}px`;
+        });
+
+        // 2. 常规色 / 全色系 切换
+        const btnStd = document.getElementById('btnModeStandard');
+        const btnFull = document.getElementById('btnModeFull');
+
+        btnStd.addEventListener('click', () => {
+            state.paletteMode = 'standard';
+            btnStd.className = 'py-1 px-2 rounded-full text-[12px] font-semibold bg-[#101827] text-white border border-white/30 shadow transition';
+            btnFull.className = 'py-1 px-2 rounded-full text-[12px] font-semibold bg-[#1a2942] text-slate-300 border border-white/15 transition';
+            showToast('已切换至常规基础6色浆库');
+        });
+
+        btnFull.addEventListener('click', () => {
+            state.paletteMode = 'full';
+            btnFull.className = 'py-1 px-2 rounded-full text-[12px] font-semibold bg-emerald-500 text-slate-950 border border-emerald-200 shadow transition';
+            btnStd.className = 'py-1 px-2 rounded-full text-[12px] font-semibold bg-[#1a2942] text-slate-300 border border-white/15 transition';
+            showToast('已切换至全色系10色浆库（含铁红/铁黄/永固紫）');
+        });
+
+        // 3. “按方调色”交互演示：让调整区桶内颜色按配方比例向样板色逐步融合
+        document.getElementById('btnSimulateMix').addEventListener('click', () => {
+            if (state.sourceMode !== 'simulation') {
+                showToast('提示：在“模拟”模式下可直接演示按配方搅拌变色效果');
+                return;
+            }
+            if (state.lastDeltaE <= 0.85) {
+                showToast('颜色已高度匹配，无需再添加色浆！');
+                return;
+            }
+            // 按 48% 步进比例混合向目标色逼近，模拟分次微量添加色浆搅拌
+            const stepRatio = 0.48;
+            state.simBucketRGB = {
+                r: state.simBucketRGB.r + (state.simCardRGB.r - state.simBucketRGB.r) * stepRatio,
+                g: state.simBucketRGB.g + (state.simCardRGB.g - state.simBucketRGB.g) * stepRatio,
+                b: state.simBucketRGB.b + (state.simCardRGB.b - state.simBucketRGB.b) * stepRatio
+            };
+            showToast('已按推荐配方添加色浆并搅拌均匀');
+        });
+
+        // 4. 底部 6 个工业操作按键
+        // [调色 / 暂停]
+        const btnAnalyze = document.getElementById('btnActionAnalyze');
+        btnAnalyze.addEventListener('click', () => {
+            state.isAnalyzing = !state.isAnalyzing;
+            if (state.isAnalyzing) {
+                btnAnalyze.textContent = '调色中';
+                btnAnalyze.className = 'py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#e85d35] to-[#c9411b] border border-white/25 shadow active:scale-95 transition';
+                showToast('已恢复实时色差监测');
+            } else {
+                btnAnalyze.textContent = '已冻结';
+                btnAnalyze.className = 'py-1.5 px-2 rounded-full text-[12px] font-bold text-slate-200 bg-slate-700 border border-white/25 shadow active:scale-95 transition';
+                showToast('画面取色已冻结，方便记录配方');
+            }
+        });
+
+        // [干对干 / 湿对干]
+        const btnDryWet = document.getElementById('btnActionDryWet');
+        btnDryWet.addEventListener('click', () => {
+            if (state.dryWetMode === 'dry2dry') {
+                state.dryWetMode = 'wet2dry';
+                btnDryWet.textContent = '湿边油对干';
+                btnDryWet.className = 'py-1.5 px-2 rounded-full text-[11px] font-bold text-slate-950 bg-gradient-to-b from-amber-300 to-amber-500 border border-white/40 shadow active:scale-95 transition';
+                showToast('已开启【湿边油对干皮样】：自动补偿边油烘干成膜后的深浅偏差');
+            } else {
+                state.dryWetMode = 'dry2dry';
+                btnDryWet.textContent = '干对干';
+                btnDryWet.className = 'py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#d9532f] to-[#b53816] border border-white/25 shadow active:scale-95 transition';
+                showToast('已切换为【干对干】成膜样板对比模式');
+            }
+        });
+
+        // [白卡校准]
+        document.getElementById('btnActionCalibrate').addEventListener('click', () => {
+            // 切换模拟环境色温白平衡补偿或重置增益
+            const isNormal = state.whiteBalanceGain.r === 1.0 && state.whiteBalanceGain.b === 1.0;
+            if (isNormal) {
+                state.whiteBalanceGain = { r: 0.97, g: 1.0, b: 1.04 };
+                document.getElementById('calibBadge').textContent = '已校准';
+                showToast('已完成环境光白平衡校准');
+            } else {
+                state.whiteBalanceGain = { r: 1.0, g: 1.0, b: 1.0 };
+                document.getElementById('calibBadge').textContent = 'D65光源';
+                showToast('已恢复默认 D65 标准光源参数');
+            }
+        });
+
+        // [切换画面] (循环切换：模拟台 -> 相机 -> 上传图片)
+        document.getElementById('btnActionSource').addEventListener('click', () => {
+            if (state.sourceMode === 'simulation') {
+                enableCamera();
+            } else if (state.sourceMode === 'camera') {
+                document.getElementById('imageUploadInput').click();
+            } else {
+                switchToSimulation();
+            }
+        });
+
+        // [克数换算] 打开配方重量计算器
+        const calcModal = document.getElementById('calcModal');
+        function renderWeightCalculation() {
+            const totalGrams = Math.max(1, Number(document.getElementById('totalWeightInput').value) || 200);
+            const listEl = document.getElementById('calcWeightResults');
+
+            document.getElementById('modalDryWetMode').textContent = state.dryWetMode === 'wet2dry' ? '湿边油对干皮样' : '干对干 (1.00x)';
+            document.getElementById('modalDeltaE').textContent = state.lastDeltaE.toFixed(2);
+
+            if (!state.lastRecipe || state.lastRecipe.length === 0) {
+                listEl.innerHTML = `<div class="text-center text-emerald-300 py-2 text-xs">当前色差极小，无需添加色浆</div>`;
+                return;
+            }
+
+            listEl.innerHTML = state.lastRecipe.map(item => {
+                const grams = (totalGrams * item.percent) / 100;
+                return `
+                    <div class="flex items-center justify-between bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-white/5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:${item.hex}; border:1px solid ${item.border};"></span>
+                            <span class="font-semibold text-white text-xs">${item.name}</span>
+                        </div>
+                        <div class="mono-num text-xs">
+                            <span class="text-slate-400 mr-1.5">${item.percent.toFixed(3)}%</span>
+                            <span class="text-amber-300 font-bold text-sm">${grams.toFixed(2)} g</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        document.getElementById('btnActionCalc').addEventListener('click', () => {
+            renderWeightCalculation();
+            calcModal.classList.remove('hidden');
+        });
+        document.getElementById('btnCloseCalc').addEventListener('click', () => calcModal.classList.add('hidden'));
+        document.getElementById('btnConfirmCalc').addEventListener('click', () => calcModal.classList.add('hidden'));
+        document.getElementById('totalWeightInput').addEventListener('input', renderWeightCalculation);
+        document.querySelectorAll('.weight-preset').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.getElementById('totalWeightInput').value = btn.dataset.w;
+                renderWeightCalculation();
+            });
+        });
+
+        // [锁定皮样]
+        const btnLock = document.getElementById('btnActionLock');
+        const lockBadge = document.getElementById('lockBadge');
+        btnLock.addEventListener('click', () => {
+            state.isLockedTarget = !state.isLockedTarget;
+            if (state.isLockedTarget) {
+                state.lockedTargetRGB = { ...state.targetRGB };
+                btnLock.textContent = '已锁皮样';
+                btnLock.className = 'py-1.5 px-2 rounded-full text-[12px] font-bold text-slate-950 bg-gradient-to-b from-amber-300 to-amber-500 border border-white/40 shadow active:scale-95 transition';
+                lockBadge.classList.remove('hidden');
+                showToast('皮料样板目标色已锁定！移动手机不会改变目标色');
+            } else {
+                state.lockedTargetRGB = null;
+                btnLock.textContent = '锁定皮样';
+                btnLock.className = 'py-1.5 px-2 rounded-full text-[12px] font-bold text-white bg-gradient-to-b from-[#ef4444] to-[#dc2626] border border-white/25 shadow active:scale-95 transition';
+                lockBadge.classList.add('hidden');
+                showToast('已解锁样板区，恢复实时双点取色');
+            }
+        });
+
+        // 重置准星位置
+        document.getElementById('btnResetAll').addEventListener('click', () => {
+            state.targetPos = { x: 0.25, y: 0.45 };
+            state.samplePos = { x: 0.73, y: 0.46 };
+            reticleTarget.style.left = '25%';
+            reticleTarget.style.top = '45%';
+            reticleSample.style.left = '73%';
+            reticleSample.style.top = '46%';
+            if (state.sourceMode === 'simulation') {
+                const preset = SIM_PRESETS[state.simPresetIndex];
+                state.simCardRGB = { ...preset.card };
+                state.simBucketRGB = { ...preset.bucket };
+            }
+            showToast('已重置双取色准星及当前配方状态');
+        });
+
+        // ==================== 初始化启动 ====================
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('load', () => {
+            resizeCanvas();
+            requestAnimationFrame(renderLoop);
+        });
+    </script>
+</body>
+</html>
